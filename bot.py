@@ -1713,10 +1713,19 @@ function manualClosePosition(tradeId, symbol) {
     });
 }
 
-function cancelDeltaOrder(symbol) {
-  if (!confirm('⚠️ Cancel open resting order for ' + symbol + '?')) return;
-  alert('✅ Order cancellation for ' + symbol + ' submitted.');
-  window.location.reload();
+function cancelDeltaOrder(symbol, orderId, productId) {
+  if (!confirm('⚠️ Cancel open resting order for ' + symbol + ' (ID: ' + orderId + ')?')) return;
+  fetch('/api/cancel_order?order_id=' + encodeURIComponent(orderId) + '&product_id=' + encodeURIComponent(productId))
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        alert('✅ ' + data.message);
+        window.location.reload();
+      } else {
+        alert('❌ Cancel failed: ' + data.message);
+      }
+    })
+    .catch(err => alert('❌ Error: ' + err));
 }
 
 function triggerKillSwitch() {
@@ -3409,7 +3418,9 @@ def generate_dashboard_html():
             o_trigger = ord_item.get("trigger", "-")
             o_filled = ord_item.get("filled", 0)
             o_size = ord_item.get("size", "+0.01")
-            o_time = ord_item.get("time", "18 - Oct - 26, 11:20:15")
+            o_time = ord_item.get("time", "-")
+            o_id = ord_item.get("order_id", "")
+            o_pid = ord_item.get("product_id", "")
 
             open_orders_rows_html += f"""
             <tr class="trading-table-row" data-category="options" style="border-bottom:1px solid #161a25; transition:background 0.15s;">
@@ -3423,7 +3434,7 @@ def generate_dashboard_html():
               <td style="padding:12px 14px; font-family:var(--font-mono); font-weight:600; color:{o_side_col};">{o_size}</td>
               <td style="padding:12px 14px; font-family:var(--font-mono); color:#64748b; font-size:11px;">{o_time}</td>
               <td style="padding:12px 14px; text-align:center;">
-                <button onclick="cancelDeltaOrder('{o_sym}')" style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); color:#f87171; border-radius:4px; padding:3px 8px; cursor:pointer; font-size:11px; font-weight:700;" title="Cancel Order">✕</button>
+                <button onclick="cancelDeltaOrder('{o_sym}', '{o_id}', '{o_pid}')" style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); color:#f87171; border-radius:4px; padding:3px 8px; cursor:pointer; font-size:11px; font-weight:700;" title="Cancel Order">✕</button>
               </td>
             </tr>
             """
@@ -4856,6 +4867,22 @@ class HealthCheckHandler(BaseHTTPRequestHandler):
                 "market_state": state,
                 "stats": stats
             }).encode('utf-8'))
+            return
+
+        # API: Cancel Live Resting / Stop Order on Delta Exchange
+        if parsed.path == "/api/cancel_order":
+            qs = parse_qs(parsed.query)
+            oid = (qs.get("order_id") or [""])[0]
+            pid = (qs.get("product_id") or [""])[0]
+            if oid and pid:
+                import delta_exchange as _dx_c
+                ok, msg = _dx_c.cancel_order_by_id(int(oid), int(pid))
+            else:
+                ok, msg = False, "Missing order_id or product_id"
+            self.send_response(200)
+            self.send_header('Content-type', 'application/json; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(json.dumps({"success": ok, "message": msg}).encode('utf-8'))
             return
 
         # API: Emergency Kill Switch

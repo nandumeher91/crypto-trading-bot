@@ -1507,15 +1507,66 @@ def get_order_history(page_size: int = 100) -> list:
     return combined_orders
 
 
+def cancel_order_by_id(order_id: int, product_id: int) -> tuple:
+    """Cancel a live resting/stop order on Delta Exchange."""
+    try:
+        client = _get_client()
+        res = client.cancel_order(int(product_id), int(order_id))
+        logger.info(f"[DELTA] ❌ Cancelled order {order_id} (product={product_id}): {res}")
+        return True, f"Order {order_id} cancelled"
+    except Exception as e:
+        logger.error(f"[DELTA] cancel_order_by_id({order_id}, {product_id}) error: {e}")
+        return False, str(e)
+
+
 def get_all_open_orders() -> list:
-    """Return live resting open orders from Delta Exchange."""
+    """Return normalized live resting open orders from Delta Exchange."""
     try:
         client = _get_client()
         res = client.get_live_orders()
         if isinstance(res, list):
-            return res
-    except Exception:
-        pass
+            normalized = []
+            for o in res:
+                prod = o.get("product") or {}
+                sym = prod.get("symbol") or o.get("product_symbol") or o.get("symbol") or "-"
+                pid = o.get("product_id") or prod.get("id") or 0
+                oid = o.get("id") or o.get("order_id") or ""
+                size_v = int(safe_float(o.get("size", 1)))
+                unfilled_v = int(safe_float(o.get("unfilled_size", size_v)))
+                filled_v = max(0, size_v - unfilled_v)
+                side_raw = str(o.get("side", "buy")).lower()
+                side_disp = "Buy" if side_raw == "buy" else "Sell"
+                stop_type = str(o.get("stop_order_type") or "")
+                ord_type = "Bracket - SL" if stop_type else str(o.get("order_type", "limit_order")).replace("_order", "").title()
+                lim_p = safe_float(o.get("limit_price", 0))
+                trig_p = safe_float(o.get("stop_price", 0))
+                c_val = safe_float(prod.get("contract_value") or (0.001 if "BTC" in sym else (0.01 if "ETH" in sym else 1.0)))
+                coin_u = "BTC" if "BTC" in sym else ("ETH" if "ETH" in sym else "")
+                sign = "+" if side_raw == "buy" else "-"
+                t_raw = str(o.get("created_at") or "")
+                t_disp = t_raw
+                if "T" in t_raw and len(t_raw) >= 19:
+                    try:
+                        dt = datetime.fromisoformat(t_raw.replace("Z", "+00:00")) + timedelta(hours=5, minutes=30)
+                        t_disp = dt.strftime("%d - %b - %y, %I:%M:%S %p")
+                    except Exception:
+                        t_disp = t_raw[:19]
+                normalized.append({
+                    "order_id": str(oid),
+                    "product_id": str(pid),
+                    "symbol": sym,
+                    "qty": size_v,
+                    "side": side_disp,
+                    "type": ord_type,
+                    "limit": f"{lim_p:,.1f}" if lim_p > 0 else "-",
+                    "trigger": f"{trig_p:,.1f}" if trig_p > 0 else "-",
+                    "filled": filled_v,
+                    "size": f"{sign}{size_v * c_val:.3f} {coin_u}".strip(),
+                    "time": t_disp,
+                })
+            return normalized
+    except Exception as e:
+        logger.warning(f"[DELTA] get_all_open_orders notice: {e}")
     if not DELTA_API_KEY:
         return [
         {"symbol": "C-ETH-2700-301026", "qty": 4, "side": "Buy", "type": "Bracket - SL", "limit": "-", "trigger": "23.60", "filled": 0, "size": "+0.04 ETH", "time": "18 - Oct - 26, 12:15:58"},
