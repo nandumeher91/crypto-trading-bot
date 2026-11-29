@@ -51,8 +51,8 @@ DHURANDHAR_CONFIG = {
     "STRATEGY_NAME":            "Delta_Hedged_Strangle_V1",
     "TIMEFRAME":                "15m",
     "LOOKBACK_WINDOW":          96,       # 96 bars on 15m = 24 Hours
-    "INITIAL_DELTA":            0.08,     # Deep OTM (~0.08 Delta / ~18% OTM distance, 92% Win Prob)
-    "OTM_PCT":                  0.18,     # 18% buffer from spot price (Deeper Safe Zone)
+    "INITIAL_DELTA":            0.15,     # Sweet-Spot OTM (~0.15 Delta / ~10% OTM distance)
+    "OTM_PCT":                  0.10,     # 10% Sweet-Spot buffer (Higher Theta + Safe Cushion)
     "IV_RANK_MIN":              25,       # Entry allowed only if IV Rank >= 25
     "BREAKOUT_BUFFER_ATR_MULT": 0.5,      # Price > 24h High + (0.5 * ATR)
     "CANDLE_CLOSE_CONFIRM":     True,     # Wick touch ignored; candle close required
@@ -398,7 +398,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
             asset_state["state"] = "IDLE"
             return asset_state
 
-        otm_pct = config.get("OTM_PCT", 0.18)
+        otm_pct = config.get("OTM_PCT", 0.10)
         safe_lots = max(1, min(int(config.get("option_contracts", 1)), 2))
         logger.info(f"[DHURANDHAR] {asset}: IV Rank {iv_rank:.1f} >= 25. Deploying Deep OTM Strangle ({safe_lots} Lot per leg, ~0.08 Delta / {otm_pct*100:.0f}% OTM)...")
         res = dx.place_strangle(asset, contracts=safe_lots, otm_pct=otm_pct)

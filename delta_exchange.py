@@ -458,7 +458,7 @@ def _round_to_nearest(value: float, step: float) -> float:
     return math.floor(value / step) * step
 
 
-def get_options_for_strangle(asset: str, otm_pct: float = 0.18, prefer_monthly: bool = True) -> dict:
+def get_options_for_strangle(asset: str, otm_pct: float = 0.10, prefer_monthly: bool = True, min_otm_pct: float = 0.08) -> dict:
     """
     Find the best OTM Call and Put to sell for a Strangle.
 
@@ -543,6 +543,17 @@ def get_options_for_strangle(asset: str, otm_pct: float = 0.18, prefer_monthly: 
 
         if not best_call or not best_put:
             logger.warning(f"[DELTA] Could not find suitable strikes for {asset} strangle")
+            return {}
+
+        call_strike = float(best_call.get("strike_price", 0))
+        put_strike  = float(best_put.get("strike_price", 0))
+        call_otm    = (call_strike - current_price) / current_price
+        put_otm     = (current_price - put_strike) / current_price
+        if call_otm < min_otm_pct or put_otm < min_otm_pct:
+            logger.warning(
+                f"[DELTA] 🛡️ Skipping {asset} strangle: strike too close to spot! "
+                f"(Call OTM={call_otm*100:.1f}%, Put OTM={put_otm*100:.1f}%, Min required={min_otm_pct*100:.0f}%)"
+            )
             return {}
 
         dte = days_to_expiry(best_call)
@@ -949,7 +960,7 @@ def get_funding_rate(asset: str) -> dict:
         }
 
 
-def place_strangle(asset: str, contracts: int = 1, otm_pct: float = 0.18) -> dict:
+def place_strangle(asset: str, contracts: int = 1, otm_pct: float = 0.10) -> dict:
     """
     Quantitative Option Selling: Sell OTM Call + Sell OTM Put.
 
@@ -975,6 +986,17 @@ def place_strangle(asset: str, contracts: int = 1, otm_pct: float = 0.18) -> dic
 
     call_info = strangle.get("call", {})
     put_info  = strangle.get("put", {})
+
+    # Minimum Premium Filter (avoid fee-eaten dust options)
+    min_prem = 45.0 if asset.upper() == "BTC" else 6.0
+    pre_call_prem = get_option_premium(call_info.get("symbol", ""))
+    pre_put_prem  = get_option_premium(put_info.get("symbol", ""))
+    if (pre_call_prem > 0 and pre_call_prem < min_prem) or (pre_put_prem > 0 and pre_put_prem < min_prem):
+        logger.warning(
+            f"[DELTA] 🛡️ Skipping {asset} strangle: premium too low vs fees "
+            f"(Call=${pre_call_prem:.2f}, Put=${pre_put_prem:.2f}, Min=${min_prem:.2f})"
+        )
+        return {"success": False, "error": f"Premium below ${min_prem:.0f} minimum (Call=${pre_call_prem:.2f}, Put=${pre_put_prem:.2f})"}
 
     call_result = sell_option(call_info["product_id"], call_info["symbol"], contracts)
     put_result  = sell_option(put_info["product_id"],  put_info["symbol"],  contracts)
