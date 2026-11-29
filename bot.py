@@ -98,7 +98,8 @@ DASHBOARD_CSS = """
   --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; caret-color: transparent; }
+input, textarea, select, [contenteditable="true"] { caret-color: #c084fc; }
 
 body {
   background-color: var(--bg-pitch);
