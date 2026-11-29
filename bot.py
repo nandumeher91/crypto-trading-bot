@@ -5393,12 +5393,36 @@ def auto_manage_delta_option_risk():
                 # Sold option: profit when mark price falls below entry
                 melt_pct = round(((p_entry - p_mark) / p_entry) * 100.0, 1)
 
+                # 0. Step 3: Smart Trailing Profit Lock (+30% profit -> Arm Breakeven SL)
+                if "_TRAILING_BE_LOCKED" not in globals():
+                    globals()["_TRAILING_BE_LOCKED"] = set()
+                _be_set = globals()["_TRAILING_BE_LOCKED"]
+
+                if melt_pct >= 30.0 and p_sym not in _be_set:
+                    _be_set.add(p_sym)
+                    logger.info(f"🔒 [TRAILING PROFIT LOCK] {p_sym} reached +{melt_pct:.1f}% profit! Breakeven SL armed (+2% fee buffer).")
+
+                if p_sym in _be_set and melt_pct <= 2.0:
+                    logger.info(f"🛡️ [BREAKEVEN EXIT] {p_sym} reversed from +30% back to +{melt_pct:.1f}%. Closing at Breakeven to protect profit!")
+                    succ, msg = delta_exchange.close_any_position(p_sym, p_id, s_size)
+                    if succ:
+                        _be_set.discard(p_sym)
+                        try:
+                            for t in get_open_trades():
+                                t_sym = str(t.get("symbol", ""))
+                                if p_sym in t_sym or p_sym in str(t.get("call_symbol", "")) or p_sym in str(t.get("put_symbol", "")):
+                                    close_trade(t["trade_id"], p_mark, f"Trailing Breakeven Exit (+{melt_pct:.1f}%)", symbol=t.get("symbol"))
+                        except Exception:
+                            pass
+                    continue
+
                 # 1. Take-Profit Check: 50% premium melt
                 target_tp_pct = 50.0
                 if melt_pct >= target_tp_pct:
                     logger.info(f"🎯 [AUTO-TP TRIGGERED] {p_sym} reached {melt_pct:.1f}% profit melt (Target >= {target_tp_pct}%). Auto-closing to bank profit...")
                     succ, msg = delta_exchange.close_any_position(p_sym, p_id, s_size)
                     if succ:
+                        _be_set.discard(p_sym)
                         logger.info(f"✅ [AUTO-TP SUCCESS] Closed {p_sym} ({s_size} lots) at {melt_pct:.1f}% profit: {msg}")
                         try:
                             open_trades = get_open_trades()
@@ -5410,9 +5434,9 @@ def auto_manage_delta_option_risk():
                             pass
                     continue
 
-                # 2. Hard Stop-Loss Check: 2.0x Premium Spike (Liquidation Prevention)
-                sl_multiplier = 2.0
-                hard_sl_price = round(p_entry * sl_multiplier, 2)
+                # 2. Hard Stop-Loss + Pre-Liquidation Guard (70% distance to Liq or 2.0x Entry)
+                p_liq = safe_float(p.get("est_liq_price") or 0.0)
+                hard_sl_price = round(min(p_entry * 2.0, p_entry + 0.70 * (p_liq - p_entry)), 2) if (p_liq > p_entry > 0) else round(p_entry * 2.0, 2)
                 if p_mark >= hard_sl_price:
                     logger.warning(f"🛑 [AUTO-SL TRIGGERED] {p_sym} hit Hard 2.0x Stop-Loss! Entry: ${p_entry:.2f} -> Current Mark: ${p_mark:.2f} (SL Threshold: ${hard_sl_price:.2f}, Melt: {melt_pct:.1f}%). Auto-closing to PREVENT LIQUIDATION...")
                     succ, msg = delta_exchange.close_any_position(p_sym, p_id, s_size)
