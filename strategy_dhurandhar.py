@@ -444,6 +444,16 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
             asset_state["state"] = "IDLE"
             return asset_state
 
+        # Step 5A: Free Margin Buffer Guard (Require >= $12 free USD so positions have liquidation cushion)
+        try:
+            avail_usd = dx.get_usd_balance()
+            if avail_usd > 0 and avail_usd < 12.0:
+                logger.info(f"[DHURANDHAR] 💰 {asset}: Free margin ${avail_usd:.2f} < $12.00 minimum buffer. Protecting existing positions instead of adding new risk.")
+                asset_state["state"] = "IDLE"
+                return asset_state
+        except Exception:
+            pass
+
         iv_rank = dx.get_iv_rank(asset)
         if iv_rank < config.get("IV_RANK_MIN", 25):
             logger.info(f"[DHURANDHAR] {asset} IV Rank {iv_rank:.1f} < {config.get('IV_RANK_MIN', 25)}. Waiting for sufficient volatility before entry.")

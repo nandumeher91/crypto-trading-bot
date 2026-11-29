@@ -5416,6 +5416,21 @@ def auto_manage_delta_option_risk():
                             pass
                     continue
 
+                # 0B. Step 5B: Expiry-Day Gamma Risk Guard (Auto-close within 12h of expiry settlement)
+                try:
+                    _parts = p_sym.split("-")
+                    if len(_parts) >= 4 and len(_parts[3]) == 6 and _parts[3].isdigit():
+                        _exp_dt = datetime.strptime(_parts[3], "%d%m%y") + timedelta(hours=12)  # 12:00 UTC = 17:30 IST settlement
+                        _hrs_left = (_exp_dt - datetime.utcnow()).total_seconds() / 3600.0
+                        if 0 < _hrs_left <= 12.0 and melt_pct >= -10.0:
+                            logger.info(f"⏳ [GAMMA GUARD EXIT] {p_sym} expires in {_hrs_left:.1f}h (Melt: {melt_pct:.1f}%). Closing early to avoid expiry gamma spike!")
+                            succ, msg = delta_exchange.close_any_position(p_sym, p_id, s_size)
+                            if succ:
+                                _be_set.discard(p_sym)
+                                continue
+                except Exception:
+                    pass
+
                 # 1. Take-Profit Check: 50% premium melt
                 target_tp_pct = 50.0
                 if melt_pct >= target_tp_pct:
