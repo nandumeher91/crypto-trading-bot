@@ -319,6 +319,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
                 if lp_entry > 0 and lp_mark >= pre_liq_sl:
                     logger.warning(f"[DHURANDHAR] 🚨 PRE-LIQUIDATION SL TRIGGERED for {lp_sym}: Mark=${lp_mark:,.2f} >= SafeSL=${pre_liq_sl:,.2f} (Liq=${lp_liq:,.2f}). Closing before liquidation!")
                     dx.close_any_position(lp_sym, lp.get("product_id"), abs(int(lp_size)))
+                    asset_state["last_sl_time"] = time_module.time()
     except Exception as wd_err:
         logger.debug(f"[DHURANDHAR] Pre-liq watchdog notice: {wd_err}")
 
@@ -406,7 +407,8 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
             asset_state["state"] = "IDLE"
             asset_state["initial_total_premium"] = 0.0
             asset_state["position"] = "none"
-            logger.info(f"[DHURANDHAR] ⚠️ {asset} 2.2x Stop-Loss executed. Loss capped. Returning to STATE 0.")
+            asset_state["last_sl_time"] = time_module.time()
+            logger.info(f"[DHURANDHAR] ⚠️ {asset} 2.2x Stop-Loss executed. 2-Hour Cooldown armed. Returning to STATE 0.")
             return asset_state
 
     # ── STATE 0 -> STATE 1: INITIAL ENTRY (Deep OTM Delta-Neutral Strangle) ───
@@ -415,6 +417,15 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
             logger.info(f"[DHURANDHAR] {asset}: Live option position already open on Delta Exchange. Skipping duplicate entry.")
             opts_state[active_key] = True
             asset_state["state"] = "STRANGLE_ACTIVE"
+            return asset_state
+
+        # Step 4: Post-SL Cooldown Guard (Wait 2 hours after any SL/Liquidation before re-entering)
+        last_sl_ts = float(asset_state.get("last_sl_time") or 0.0)
+        elapsed_sl = time_module.time() - last_sl_ts
+        if last_sl_ts > 0 and elapsed_sl < 7200.0:
+            rem_mins = int((7200.0 - elapsed_sl) / 60.0) + 1
+            logger.info(f"[DHURANDHAR] ⏳ {asset}: Post-SL Cooldown active ({rem_mins} min remaining). Letting volatility settle before next Strangle.")
+            asset_state["state"] = "IDLE"
             return asset_state
 
         # Step 2A: Market Timing Filter — Avoid US Market Open volatility spike (18:30 - 21:30 IST on Mon-Fri)
