@@ -417,6 +417,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
             logger.info(f"[DHURANDHAR] {asset}: Live option position already open on Delta Exchange. Skipping duplicate entry.")
             opts_state[active_key] = True
             asset_state["state"] = "STRANGLE_ACTIVE"
+            asset_state["last_scan_note"] = f"Strangle Active: Call ${c_strk:,.0f} / Put ${p_strk:,.0f}"
             return asset_state
 
         # Step 4: Post-SL Cooldown Guard (Wait 2 hours after any SL/Liquidation before re-entering)
@@ -424,6 +425,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
         elapsed_sl = time_module.time() - last_sl_ts
         if last_sl_ts > 0 and elapsed_sl < 7200.0:
             rem_mins = int((7200.0 - elapsed_sl) / 60.0) + 1
+            asset_state["last_scan_note"] = f"Post-SL Cooldown ({rem_mins}m left)"
             logger.info(f"[DHURANDHAR] ⏳ {asset}: Post-SL Cooldown active ({rem_mins} min remaining). Letting volatility settle before next Strangle.")
             asset_state["state"] = "IDLE"
             return asset_state
@@ -432,6 +434,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
         now_ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
         ist_mins = now_ist.hour * 60 + now_ist.minute
         if now_ist.weekday() < 5 and (18 * 60 + 30) <= ist_mins <= (21 * 60 + 30):
+            asset_state["last_scan_note"] = f"US Market Open Spike Pause (6:30-9:30 PM IST)"
             logger.info(f"[DHURANDHAR] ⏰ {asset}: US Market Open Spike Window ({now_ist.strftime('%I:%M %p')} IST, 6:30-9:30 PM). Pausing new Strangle entry.")
             asset_state["state"] = "IDLE"
             return asset_state
@@ -440,6 +443,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
         adx_now = float(levels.get("adx", 20.0))
         adx_max = float(config.get("ADX_MAX", 25.0))
         if adx_now >= adx_max:
+            asset_state["last_scan_note"] = f"Trending Market (15m ADX={adx_now:.1f} >= {adx_max:.0f})"
             logger.info(f"[DHURANDHAR] 📊 {asset}: 15m ADX={adx_now:.1f} >= {adx_max:.0f} (Trending Market). Waiting for calm sideways range before selling Strangle.")
             asset_state["state"] = "IDLE"
             return asset_state
@@ -448,6 +452,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
         try:
             avail_usd = dx.get_usd_balance()
             if avail_usd > 0 and avail_usd < 12.0:
+                asset_state["last_scan_note"] = f"Low Free Margin (${avail_usd:.2f} < $12)"
                 logger.info(f"[DHURANDHAR] 💰 {asset}: Free margin ${avail_usd:.2f} < $12.00 minimum buffer. Protecting existing positions instead of adding new risk.")
                 asset_state["state"] = "IDLE"
                 return asset_state
@@ -456,6 +461,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
 
         iv_rank = dx.get_iv_rank(asset)
         if iv_rank < config.get("IV_RANK_MIN", 25):
+            asset_state["last_scan_note"] = f"Low IV Rank ({iv_rank:.1f} < {config.get('IV_RANK_MIN', 25)})"
             logger.info(f"[DHURANDHAR] {asset} IV Rank {iv_rank:.1f} < {config.get('IV_RANK_MIN', 25)}. Waiting for sufficient volatility before entry.")
             asset_state["state"] = "IDLE"
             return asset_state
@@ -513,6 +519,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
             logger.info(f"[DHURANDHAR] ✅ {asset} Strangle Active: CALL ${c_strk:,.0f} | PUT ${p_strk:,.0f} | Initial Prem: ${init_prem:.2f}")
             return asset_state
         else:
+            asset_state["last_scan_note"] = str(res.get("error") or "No valid >=8% OTM strikes")
             logger.warning(f"[DHURANDHAR] ⚠️ {asset} Strangle placement failed: {res.get('error')}")
             return asset_state
 

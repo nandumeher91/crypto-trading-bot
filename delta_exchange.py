@@ -511,49 +511,47 @@ def get_options_for_strangle(asset: str, otm_pct: float = 0.10, prefer_monthly: 
             return {}
 
         valid_opts.sort(key=lambda p: p.get("settlement_time", ""))
-        target_expiry = valid_opts[0]["settlement_time"]
+        unique_expiries = []
+        for p in valid_opts:
+            st = p["settlement_time"]
+            if st not in unique_expiries:
+                unique_expiries.append(st)
 
-        expiry_opts  = [p for p in valid_opts if p["settlement_time"] == target_expiry]
-        calls        = sorted([p for p in expiry_opts if p["contract_type"] == "call_options"],
-                               key=lambda p: float(p.get("strike_price", 0)))
-        puts         = sorted([p for p in expiry_opts if p["contract_type"] == "put_options"],
-                               key=lambda p: float(p.get("strike_price", 0)), reverse=True)
-
-        # Target strikes: otm_pct above/below current price
         target_call_strike = current_price * (1 + otm_pct)
         target_put_strike  = current_price * (1 - otm_pct)
 
-        # Find nearest available call strike >= target
+        target_expiry = None
         best_call = None
-        for c in calls:
-            if float(c.get("strike_price", 0)) >= target_call_strike:
-                best_call = c
-                break
-        if best_call is None and calls:
-            best_call = calls[-1]  # Furthest OTM available
-
-        # Find nearest available put strike <= target
         best_put = None
-        for p in puts:
-            if float(p.get("strike_price", 0)) <= target_put_strike:
-                best_put = p
+        last_reject_reason = ""
+
+        for exp_ts in unique_expiries:
+            expiry_opts = [p for p in valid_opts if p["settlement_time"] == exp_ts]
+            calls = sorted([p for p in expiry_opts if p["contract_type"] == "call_options"],
+                           key=lambda p: float(p.get("strike_price", 0)))
+            puts  = sorted([p for p in expiry_opts if p["contract_type"] == "put_options"],
+                           key=lambda p: float(p.get("strike_price", 0)), reverse=True)
+            if not calls or not puts:
+                continue
+
+            cand_call = next((c for c in calls if float(c.get("strike_price", 0)) >= target_call_strike), calls[-1])
+            cand_put  = next((p for p in puts  if float(p.get("strike_price", 0)) <= target_put_strike),  puts[-1])
+
+            c_strk = float(cand_call.get("strike_price", 0))
+            p_strk = float(cand_put.get("strike_price", 0))
+            c_otm  = (c_strk - current_price) / current_price
+            p_otm  = (current_price - p_strk) / current_price
+
+            if c_otm >= min_otm_pct and p_otm >= min_otm_pct:
+                target_expiry = exp_ts
+                best_call = cand_call
+                best_put = cand_put
                 break
-        if best_put is None and puts:
-            best_put = puts[-1]
+            else:
+                last_reject_reason = f"Call OTM={c_otm*100:.1f}%, Put OTM={p_otm*100:.1f}% < {min_otm_pct*100:.0f}%"
 
         if not best_call or not best_put:
-            logger.warning(f"[DELTA] Could not find suitable strikes for {asset} strangle")
-            return {}
-
-        call_strike = float(best_call.get("strike_price", 0))
-        put_strike  = float(best_put.get("strike_price", 0))
-        call_otm    = (call_strike - current_price) / current_price
-        put_otm     = (current_price - put_strike) / current_price
-        if call_otm < min_otm_pct or put_otm < min_otm_pct:
-            logger.warning(
-                f"[DELTA] 🛡️ Skipping {asset} strangle: strike too close to spot! "
-                f"(Call OTM={call_otm*100:.1f}%, Put OTM={put_otm*100:.1f}%, Min required={min_otm_pct*100:.0f}%)"
-            )
+            logger.warning(f"[DELTA] 🛡️ No {asset} expiry has >={min_otm_pct*100:.0f}% OTM on both sides ({last_reject_reason})")
             return {}
 
         dte = days_to_expiry(best_call)
@@ -988,7 +986,7 @@ def place_strangle(asset: str, contracts: int = 1, otm_pct: float = 0.10) -> dic
     put_info  = strangle.get("put", {})
 
     # Minimum Premium Filter (avoid fee-eaten dust options)
-    min_prem = 45.0 if asset.upper() == "BTC" else 6.0
+    min_prem = 35.0 if asset.upper() == "BTC" else 3.0
     pre_call_prem = get_option_premium(call_info.get("symbol", ""))
     pre_put_prem  = get_option_premium(put_info.get("symbol", ""))
     if (pre_call_prem > 0 and pre_call_prem < min_prem) or (pre_put_prem > 0 and pre_put_prem < min_prem):

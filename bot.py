@@ -2836,6 +2836,19 @@ def generate_dashboard_html():
     confidence = int(safe_float(state.get("confidence", 0)))
     reason = state.get("reason", "Scanning market for high-probability setups...")
     updated_at = state.get("updated_at", "Just now")
+    dhurandhar_live_note = ""
+    try:
+        _dh_st_file = os.path.join(BASE_DIR, "dhurandhar_state.json")
+        if os.path.exists(_dh_st_file):
+            with open(_dh_st_file, "r", encoding="utf-8") as _df:
+                _dh_st = json.load(_df)
+                _btc_n = (_dh_st.get("btc") or {}).get("last_scan_note", "")
+                _eth_n = (_dh_st.get("eth") or {}).get("last_scan_note", "")
+                _notes = [x for x in [f"BTC: {_btc_n}" if _btc_n else "", f"ETH: {_eth_n}" if _eth_n else ""] if x]
+                if _notes:
+                    dhurandhar_live_note = " | ".join(_notes)
+    except Exception:
+        pass
 
     # ── Fetch Delta Exchange Order History Early for Accurate PnL & Win Rate ──
     delta_orders_history = []
@@ -4431,10 +4444,10 @@ def generate_dashboard_html():
               </div>
             </div>
 
-            <!-- Groq Brain Reasoning -->
+            <!-- Groq Brain Reasoning + Live Dhurandhar Scan Gate -->
             <div style="margin-top:12px; background:var(--bg-inset); border:1px solid var(--border-subtle); border-left:3px solid var(--accent-purple); border-radius:6px; padding:10px 12px;">
-              <div style="font-size:10px; color:#c084fc; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;">Groq Brain Reasoning</div>
-              <p style="font-size:11px; color:#cbd5e1; line-height:1.5; margin-top:3px;">{reason}</p>
+              <div style="font-size:10px; color:#c084fc; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;">Live Engine Scan Status</div>
+              <p style="font-size:11px; color:#cbd5e1; line-height:1.5; margin-top:3px;">{dhurandhar_live_note or reason}</p>
             </div>
           </div>
 
