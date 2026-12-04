@@ -417,7 +417,7 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
             logger.info(f"[DHURANDHAR] {asset}: Live option position already open on Delta Exchange. Skipping duplicate entry.")
             opts_state[active_key] = True
             asset_state["state"] = "STRANGLE_ACTIVE"
-            asset_state["last_scan_note"] = f"Strangle Active: Call ${c_strk:,.0f} / Put ${p_strk:,.0f}"
+            asset_state["last_scan_note"] = f"Live {asset} Strangle Active on Delta Exchange"
             return asset_state
 
         # Step 4: Post-SL Cooldown Guard (Wait 2 hours after any SL/Liquidation before re-entering)
