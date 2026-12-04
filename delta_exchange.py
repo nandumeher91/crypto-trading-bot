@@ -986,7 +986,7 @@ def place_strangle(asset: str, contracts: int = 1, otm_pct: float = 0.10) -> dic
     put_info  = strangle.get("put", {})
 
     # Minimum Premium Filter (avoid fee-eaten dust options)
-    min_prem = 35.0 if asset.upper() == "BTC" else 3.0
+    min_prem = 0.05  # $0.05 per lot ($50 BTC mark / $5 ETH mark)
     pre_call_prem = get_option_premium(call_info.get("symbol", ""))
     pre_put_prem  = get_option_premium(put_info.get("symbol", ""))
     if (pre_call_prem > 0 and pre_call_prem < min_prem) or (pre_put_prem > 0 and pre_put_prem < min_prem):
@@ -994,7 +994,7 @@ def place_strangle(asset: str, contracts: int = 1, otm_pct: float = 0.10) -> dic
             f"[DELTA] 🛡️ Skipping {asset} strangle: premium too low vs fees "
             f"(Call=${pre_call_prem:.2f}, Put=${pre_put_prem:.2f}, Min=${min_prem:.2f})"
         )
-        return {"success": False, "error": f"Premium below ${min_prem:.0f} minimum (Call=${pre_call_prem:.2f}, Put=${pre_put_prem:.2f})"}
+        return {"success": False, "error": f"Premium below ${min_prem:.2f} minimum (Call=${pre_call_prem:.2f}, Put=${pre_put_prem:.2f})"}
 
     call_result = sell_option(call_info["product_id"], call_info["symbol"], contracts)
     put_result  = sell_option(put_info["product_id"],  put_info["symbol"],  contracts)
