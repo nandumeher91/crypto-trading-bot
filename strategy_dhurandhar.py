@@ -54,7 +54,7 @@ DHURANDHAR_CONFIG = {
     "INITIAL_DELTA":            0.15,     # Sweet-Spot OTM (~0.15 Delta / ~10% OTM distance)
     "OTM_PCT":                  0.10,     # 10% Sweet-Spot buffer (Higher Theta + Safe Cushion)
     "IV_RANK_MIN":              25,       # Entry allowed only if IV Rank >= 25
-    "ADX_MAX":                  25.0,     # Entry allowed only when ADX < 25 (Sideways confirmation)
+    "ADX_MAX":                  40.0,     # Entry allowed when 15m ADX < 40 (Blocks extreme breakouts, allows normal crypto ranges)
     "BREAKOUT_BUFFER_ATR_MULT": 0.5,      # Price > 24h High + (0.5 * ATR)
     "CANDLE_CLOSE_CONFIRM":     True,     # Wick touch ignored; candle close required
     "MAX_WHIPSAW_COUNT":        2,        # Max false breakout attempts before pausing
@@ -433,15 +433,15 @@ def _run_delta_hedged_cycle(asset: str, config: dict, state: dict) -> dict:
         # Step 2A: Market Timing Filter — Avoid US Market Open volatility spike (18:30 - 21:30 IST on Mon-Fri)
         now_ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
         ist_mins = now_ist.hour * 60 + now_ist.minute
-        if now_ist.weekday() < 5 and (18 * 60 + 30) <= ist_mins <= (21 * 60 + 30):
-            asset_state["last_scan_note"] = f"US Market Open Spike Pause (6:30-9:30 PM IST)"
-            logger.info(f"[DHURANDHAR] ⏰ {asset}: US Market Open Spike Window ({now_ist.strftime('%I:%M %p')} IST, 6:30-9:30 PM). Pausing new Strangle entry.")
+        if now_ist.weekday() < 5 and (19 * 60) <= ist_mins <= (20 * 60):
+            asset_state["last_scan_note"] = f"US Market Open Spike Pause (7:00-8:00 PM IST)"
+            logger.info(f"[DHURANDHAR] ⏰ {asset}: US Market Open Spike Window ({now_ist.strftime('%I:%M %p')} IST, 7:00-8:00 PM). Pausing new Strangle entry.")
             asset_state["state"] = "IDLE"
             return asset_state
 
         # Step 2B: Sideways Market Confirmation (ADX < 25)
         adx_now = float(levels.get("adx", 20.0))
-        adx_max = float(config.get("ADX_MAX", 25.0))
+        adx_max = float(config.get("ADX_MAX", 40.0))
         if adx_now >= adx_max:
             asset_state["last_scan_note"] = f"Trending Market (15m ADX={adx_now:.1f} >= {adx_max:.0f})"
             logger.info(f"[DHURANDHAR] 📊 {asset}: 15m ADX={adx_now:.1f} >= {adx_max:.0f} (Trending Market). Waiting for calm sideways range before selling Strangle.")

@@ -458,7 +458,7 @@ def _round_to_nearest(value: float, step: float) -> float:
     return math.floor(value / step) * step
 
 
-def get_options_for_strangle(asset: str, otm_pct: float = 0.10, prefer_monthly: bool = True, min_otm_pct: float = 0.08) -> dict:
+def get_options_for_strangle(asset: str, otm_pct: float = 0.10, prefer_monthly: bool = True, min_otm_pct: float = 0.06) -> dict:
     """
     Find the best OTM Call and Put to sell for a Strangle.
 
